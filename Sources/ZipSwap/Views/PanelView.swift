@@ -41,7 +41,7 @@ struct PanelView: View {
             footer
         }
         .padding(.top, PanelMetrics.margin)
-        .frame(width: PanelMetrics.width(accounts: model.allAccounts.count))
+        .frame(width: PanelMetrics.width(accounts: model.visibleAccounts.count))
         .background(Theme.bg)
         .onAppear { model.panelOpened() }
     }
@@ -66,7 +66,7 @@ struct PanelView: View {
         HStack(spacing: 8) {
             nextUpdate
             Spacer(minLength: 8)
-            if !model.allAccounts.isEmpty {
+            if !model.visibleAccounts.isEmpty {
                 RoundIconButton(systemName: "doc.on.doc", help: "Copy Screenshot") { copyScreenshot() }
             }
             optionsMenu
@@ -137,6 +137,16 @@ struct PanelView: View {
             Toggle("Codex Auto-Switch at \(Format.pct(model.codexThreshold))", isOn: Binding(get: { model.codexAutoOn }, set: { model.codexAutoOn = $0 }))
             Toggle("Show Usage Left", isOn: Binding(get: { model.showsUsageLeft }, set: { model.showsUsageLeft = $0 }))
             Toggle("Show Reset Times", isOn: Binding(get: { model.showsResetClock }, set: { model.showsResetClock = $0 }))
+            let hidden = model.hiddenAccounts
+            if !hidden.isEmpty {
+                Menu("Hidden Accounts (\(hidden.count))") {
+                    ForEach(hidden) { account in
+                        Button("Show \(account.title) (\(account.provider.title))") { model.setHidden(account, false) }
+                    }
+                    Divider()
+                    Button("Show All") { model.showAllAccounts() }
+                }
+            }
             Divider()
             Button("Handoffs") { Dashboard.shared.showHandoffs() }
             Button("Settings") { Dashboard.shared.show() }.keyboardShortcut(",")
@@ -212,7 +222,7 @@ struct ShareCard: View {
             .padding(.horizontal, 4)
         }
         .padding(16)
-        .frame(width: PanelMetrics.width(accounts: AppModel.shared.allAccounts.count) + 32, alignment: .topLeading)
+        .frame(width: PanelMetrics.width(accounts: AppModel.shared.visibleAccounts.count) + 32, alignment: .topLeading)
         .background(Theme.bg)
         .environment(\.isSnapshot, true)
     }
@@ -257,12 +267,13 @@ struct AccountStatusLine: View {
             if renewing && !isSnapshot {
                 Text("Signing in…").foregroundStyle(.secondary).lineLimit(1)
                 Button("Cancel") { model.cancelLogin() }.buttonStyle(.link)
-            } else if !isSnapshot, let end = account.signInEnd(at: now) {
+            } else if !isSnapshot, let end = account.endLine(model.accountMarks.mark(for: account), at: now) {
                 Text(end.text)
                     .foregroundStyle(end.warn ? Theme.amber : Color.secondary)
                     .monospacedDigit().lineLimit(1)
                     .help(end.exact).accessibilityLabel(end.exact)
-                if end.warn && !isSnapshot && account.provider == .claude {
+                // Renew is for a lapsing sign-in, not a cancelled plan running out.
+                if end.warn && !isSnapshot && account.provider == .claude && end == account.signInEnd(at: now) {
                     Button("Renew") { model.repairClaudeLogin(account) }
                         .buttonStyle(.link)
                         .disabled(model.loginTask != nil || model.coordinator.busy(.claude))
@@ -334,6 +345,7 @@ struct AllUsageList: View {
 
     var body: some View {
         let cards = Provider.allCases.flatMap { ordered($0) }
+        let allHidden = cards.isEmpty && !model.allAccounts.isEmpty
         let columns = PanelMetrics.columns(accounts: cards.count)
         VStack(alignment: .leading, spacing: PanelMetrics.cardGap) {
             ForEach([model.claudeError, model.codexError, model.geminiError].compactMap { $0 }, id: \.self) { error in
@@ -344,7 +356,9 @@ struct AllUsageList: View {
                     .font(.system(size: 11)).foregroundStyle(Theme.amber).padding(.horizontal, 4)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if cards.isEmpty {
+            if allHidden {
+                allHiddenState
+            } else if cards.isEmpty {
                 if model.claudeError == nil && model.codexError == nil && model.geminiError == nil { emptyState }
             } else {
                 LazyVGrid(
@@ -360,7 +374,7 @@ struct AllUsageList: View {
     /// The most limit rows any card of this provider has. Every card of the
     /// provider keeps that many, so Free Resets sits on the same line on all of them.
     private func rows(_ provider: Provider) -> Int {
-        let list = model.accounts(for: provider)
+        let list = model.visibleAccounts(for: provider)
         let session = hasSession(provider)
         return list.map { account in
             let windows = account.relevantWindows
@@ -371,7 +385,7 @@ struct AllUsageList: View {
 
     /// Whether any card of this provider has a Session limit, so the others say "None".
     private func hasSession(_ provider: Provider) -> Bool {
-        model.accounts(for: provider).contains { $0.relevantWindows.contains { $0.label == "5h" } }
+        model.visibleAccounts(for: provider).contains { $0.relevantWindows.contains { $0.label == "5h" } }
     }
 
     /// Providers with auto-switch on and more than one account, but nowhere to go.
@@ -402,9 +416,21 @@ struct AllUsageList: View {
         .padding(.vertical, 18)
     }
 
+    private var allHiddenState: some View {
+        VStack(spacing: 10) {
+            AppMark(size: 32)
+            Text("All Accounts Hidden").font(.system(size: 13, weight: .semibold))
+            if !isSnapshot {
+                Button("Show All") { model.showAllAccounts() }.controlSize(.small)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 18)
+    }
+
     /// Active first, then the one up next, then the rest in their usual order.
     private func ordered(_ provider: Provider) -> [Account] {
-        let list = model.accounts(for: provider)
+        let list = model.visibleAccounts(for: provider)
         let next = model.upNext(provider)?.id
         func rank(_ a: Account) -> Int { a.isActive ? 0 : a.id == next ? 1 : 2 }
         return list.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
@@ -574,9 +600,21 @@ struct AccountBlock: View {
                 }
                 if !isSnapshot && account.provider.supportsSwitching { SwitchChip(account: account) }
             }
-            if !account.plan.isEmpty { HeaderChip(text: account.plan).help(account.plan) }
+            let mark = AppModel.shared.accountMarks.mark(for: account)
+            if mark.cancelled {
+                // Takes the plan chip's place so the caption keeps its width.
+                HeaderChip(text: "Cancelled", color: Theme.amber).help(cancelledHelp(mark))
+            } else if !account.plan.isEmpty {
+                HeaderChip(text: account.plan).help(account.plan)
+            }
         }
         .frame(height: PanelMetrics.chipHeight)
+    }
+
+    private func cancelledHelp(_ mark: AccountMark) -> String {
+        let plan = account.plan.isEmpty ? "Subscription" : "\(account.plan) plan"
+        guard let last = mark.lastDay() else { return "\(plan) cancelled, still works until it runs out" }
+        return "\(plan) cancelled, works through \(Format.dateText(last, format: "MMM d"))"
     }
 
     private var skeleton: some View {
@@ -790,7 +828,14 @@ struct AccountMenu: View {
                 .disabled(model.coordinator.busy(.codex) || model.busy.contains(account.id) || !account.readingTrusted(at: .now) || account.resetProblem != nil)
         }
         Divider()
-        Button("Show in Settings") { Dashboard.shared.show() }
+        let mark = model.accountMarks.mark(for: account)
+        Button(mark.cancelled ? "Mark as Subscribed" : "Mark as Cancelled") { model.setCancelled(account, !mark.cancelled) }
+        if mark.cancelled {
+            Button(mark.worksUntil == nil ? "Set Plan End Date…" : "Change Plan End Date…") { Dashboard.shared.show(account: account.id) }
+        }
+        Button(mark.hidden ? "Show on Panel" : "Hide from Panel") { model.setHidden(account, !mark.hidden) }
+        Divider()
+        Button("Show in Settings") { Dashboard.shared.show(account: account.id) }
         if account.provider == .codex {
             Button("Remove from ZipSwap", role: .destructive) { model.removeCodex(account) }
         }

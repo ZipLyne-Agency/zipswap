@@ -12,6 +12,23 @@ extension AppModel {
         Task { try? await Task.sleep(for: .seconds(90)); await refreshClaude() }
     }
 
+    func setCancelled(_ account: Account, _ cancelled: Bool) {
+        accountMarks.setCancelled(account, cancelled)
+    }
+
+    func setPlanWorksUntil(_ account: Account, _ day: Date?) {
+        accountMarks.setWorksUntil(account, day)
+    }
+
+    func setHidden(_ account: Account, _ hidden: Bool) {
+        accountMarks.setHidden(account, hidden)
+        if hidden && account.isActive { show("\(account.title) stays on the panel while it's in use") }
+    }
+
+    func showAllAccounts() {
+        for account in hiddenAccounts { accountMarks.setHidden(account, false) }
+    }
+
     func setClaudeResets(_ account: Account, left: Int, fable: Int, expires: Date?) {
         claudeResets.set(account.email, left: left, fable: fable, expires: expires)
     }

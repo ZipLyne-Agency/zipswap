@@ -29,7 +29,15 @@ final class Dashboard: NSObject, NSWindowDelegate {
         NotificationCenter.default.post(name: .showHandoffs, object: nil)
     }
 
-    func show(handoffs: Bool = false) {
+    /// Opens Settings on one account's page.
+    func show(account id: String) {
+        show(selection: id)
+        NotificationCenter.default.post(name: .showAccount, object: id)
+    }
+
+    func show(handoffs: Bool = false) { show(selection: handoffs ? "handoffs" : "overview") }
+
+    private func show(selection: String) {
         // Dismiss the menu bar panel so it doesn't sit over the dashboard.
         for w in NSApp.windows where w !== window && w.className.contains("MenuBarExtra") { w.close() }
         if window == nil {
@@ -42,7 +50,7 @@ final class Dashboard: NSObject, NSWindowDelegate {
             w.isMovableByWindowBackground = true
             w.backgroundColor = .windowBackgroundColor
             w.contentMinSize = NSSize(width: 860, height: 540)
-            w.contentViewController = NSHostingController(rootView: DashboardView(initialSelection: handoffs ? "handoffs" : "overview"))
+            w.contentViewController = NSHostingController(rootView: DashboardView(initialSelection: selection))
             w.isReleasedWhenClosed = false
             w.delegate = self
             w.center()
@@ -96,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
 extension Notification.Name {
     static let showHandoffs = Notification.Name("ZipSwapShowHandoffs")
+    static let showAccount = Notification.Name("ZipSwapShowAccount")
 }
 
 final class Updater {

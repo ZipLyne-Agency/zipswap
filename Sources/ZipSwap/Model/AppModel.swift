@@ -42,6 +42,8 @@ final class AppModel {
     var claudeSafetyNote: String?
     /// Claude free resets as entered by hand; Anthropic doesn't report them to ZipSwap.
     var claudeResets = ClaudeResetLedger()
+    /// Accounts marked cancelled or hidden by hand.
+    var accountMarks = AccountMarks()
     /// Switch the moment Claude Code reports a usage limit (needs the Claude integration).
     var limitSwitchOn = ClaudeLimitSignals.isEnabled(HandoffStore())
 
@@ -487,6 +489,11 @@ final class AppModel {
     }
 
     var allAccounts: [Account] { claude + codex + gemini }
+
+    /// The cards the panel draws. Hidden accounts stay in rotation; only the panel leaves them out.
+    func visibleAccounts(for provider: Provider) -> [Account] { accountMarks.visible(accounts(for: provider)) }
+    var visibleAccounts: [Account] { accountMarks.visible(allAccounts) }
+    var hiddenAccounts: [Account] { accountMarks.hidden(allAccounts) }
 
     func error(for provider: Provider) -> String? {
         switch provider {

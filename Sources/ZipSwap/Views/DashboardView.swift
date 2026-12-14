@@ -36,6 +36,9 @@ struct DashboardView: View {
         .frame(minWidth: 860, minHeight: 540)
         .onAppear { model.panelOpened() }
         .onReceive(NotificationCenter.default.publisher(for: .showHandoffs)) { _ in selection = "handoffs" }
+        .onReceive(NotificationCenter.default.publisher(for: .showAccount)) { note in
+            if let id = note.object as? String { selection = id }
+        }
     }
 
     private var sidebar: some View {
@@ -130,10 +133,12 @@ struct SidebarAccount: View {
             }
             .padding(.vertical, 7)
             .padding(.horizontal, 6)
+            .opacity(AppModel.shared.accountMarks.isHidden(account) ? 0.5 : 1)
             .background(RoundedRectangle(cornerRadius: 9).fill(selected ? Theme.selected : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(AppModel.shared.accountMarks.isHidden(account) ? "Hidden from the panel" : "")
     }
 }
 
@@ -151,6 +156,8 @@ struct AccountDetail: View {
                         NameField(account: account, font: .system(size: 26, weight: .semibold))
                         if account.isActive { Chip(text: account.activeIdentityVerified ? "Active" : "Selected · unverified", color: account.activeIdentityVerified ? Theme.mint : Theme.amber) }
                         if account.disabled { Chip(text: "Skipped by Auto-Switch", color: Theme.faint) }
+                        if model.accountMarks.isCancelled(account) { Chip(text: "Cancelled", color: Theme.amber) }
+                        if model.accountMarks.isHidden(account) { Chip(text: "Hidden", color: Theme.faint) }
                     }
                     TimelineView(.everyMinute) { context in
                         let details = Text([account.provider.title, account.plan, account.email].filter { !$0.isEmpty }.joined(separator: " · "))
@@ -245,6 +252,7 @@ struct AccountDetail: View {
                     ClaudeResetEditor(account: account)
                 }
             }
+            SubscriptionEditor(account: account)
             Spacer()
         }
         .padding(28)
@@ -453,6 +461,52 @@ struct ClaudeResetEditor: View {
             Text("Enter what claude.ai shows for \(account.email).")
                 .font(.system(size: 12)).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle()
+    }
+}
+
+/// A cancelled plan and when it runs out, and whether the panel shows the account.
+/// Neither changes auto-switch: a cancelled plan works until its last day.
+struct SubscriptionEditor: View {
+    let account: Account
+    let model = AppModel.shared
+
+    var body: some View {
+        let mark = model.accountMarks.mark(for: account)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Subscription").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+            HStack {
+                Text("Cancelled").font(.system(size: 12.5)).foregroundStyle(Theme.text2)
+                Spacer()
+                Toggle("Cancelled", isOn: Binding(get: { mark.cancelled }, set: { model.setCancelled(account, $0) }))
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }
+            if mark.cancelled {
+                HStack {
+                    Text("Works Through").font(.system(size: 12.5)).foregroundStyle(Theme.text2)
+                    Spacer()
+                    if let last = mark.lastDay() {
+                        DatePicker("Works through", selection: Binding(get: { last }, set: { model.setPlanWorksUntil(account, $0) }),
+                                   displayedComponents: .date)
+                            .labelsHidden()
+                        Button("Clear") { model.setPlanWorksUntil(account, nil) }.controlSize(.small)
+                    } else {
+                        Button("Add Date") { model.setPlanWorksUntil(account, Calendar.current.date(byAdding: .day, value: 30, to: .now)) }
+                            .controlSize(.small)
+                    }
+                }
+            }
+            HStack {
+                Text("Hide from Panel").font(.system(size: 12.5)).foregroundStyle(Theme.text2)
+                Spacer()
+                Toggle("Hide from Panel", isOn: Binding(get: { mark.hidden }, set: { model.setHidden(account, $0) }))
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }
+            if mark.hidden && account.isActive {
+                Text("Shows on the panel while it's in use").font(.system(size: 12)).foregroundStyle(Theme.muted)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle()
