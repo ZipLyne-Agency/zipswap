@@ -26,7 +26,27 @@ enum ClaudeService {
         if let cache = usageCache() {
             accounts = accounts.map { cache.apply(to: $0) }
         }
-        return accounts
+        return accounts.map { account in
+            var account = account
+            if let slot = account.slot, let plan = planName(slot: slot, email: account.email) { account.plan = plan }
+            return account
+        }
+    }
+
+    /// The plan Claude Code saved for the account at its last sign-in ("Ultra",
+    /// "Max", "Pro"). Read from claude-swap's copy of that account's Claude Code
+    /// config, which holds no credentials. Nil when it can't be read.
+    static func planName(slot: Int, email: String, configs: URL = dataDir.appendingPathComponent("configs")) -> String? {
+        let url = configs.appendingPathComponent(".claude-config-\(slot)-\(email).json")
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true, (values.fileSize ?? .max) <= 8_000_000,
+              let data = try? Data(contentsOf: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let oauth = root["oauthAccount"] as? [String: Any],
+              (oauth["emailAddress"] as? String).map({ $0.caseInsensitiveCompare(email) == .orderedSame }) ?? true,
+              let name = (oauth["planDisplayName"] as? String)?.trimmingCharacters(in: .whitespaces),
+              !name.isEmpty, name.count <= 24 else { return nil }
+        return name
     }
 
     static func decode(_ result: ShellResult) throws -> [Account] {

@@ -9,8 +9,10 @@ struct AccountMark: Codable, Equatable {
     var worksUntil: String?
     /// Left off the panel's cards unless it is the account in use.
     var hidden = false
+    /// What the plan costs each month in US cents, as the person entered it.
+    var priceCents: Int?
 
-    var isEmpty: Bool { !cancelled && !hidden && worksUntil == nil }
+    var isEmpty: Bool { !cancelled && !hidden && worksUntil == nil && priceCents == nil }
 
     /// The moment the plan stops: the start of the day after its last day.
     func planEnd() -> Date? {
@@ -48,6 +50,27 @@ struct AccountMarks {
 
     func isCancelled(_ account: Account) -> Bool { mark(for: account).cancelled }
 
+    /// The entered price, or the plan's list price when nothing was entered.
+    func cost(for account: Account) -> PlanCost? {
+        if let cents = mark(for: account).priceCents { return PlanCost(cents: cents, entered: true) }
+        return PlanPrice.list(account.provider, plan: account.plan).map { PlanCost(cents: $0, entered: false) }
+    }
+
+    /// Hidden accounts count, since they are still paid for; cancelled ones
+    /// are kept apart because they won't bill again.
+    func total(_ accounts: [Account]) -> PlanTotal {
+        var total = PlanTotal()
+        for account in accounts {
+            let cancelled = isCancelled(account)
+            guard let cost = cost(for: account) else {
+                if !cancelled { total.unpriced.append(account.title) }
+                continue
+            }
+            if cancelled { total.cancelledCents += cost.cents } else { total.cents += cost.cents }
+        }
+        return total
+    }
+
     /// The cards the panel draws: hidden accounts are left out, except the one
     /// in use, which always shows so the default login is never invisible.
     func visible(_ accounts: [Account]) -> [Account] {
@@ -66,6 +89,11 @@ struct AccountMarks {
 
     mutating func setWorksUntil(_ account: Account, _ day: Date?) {
         update(account) { $0.cancelled = true; $0.worksUntil = day.map(ClaudeResetLedger.dayText) }
+    }
+
+    /// Nil goes back to the plan's list price.
+    mutating func setPrice(_ account: Account, cents: Int?) {
+        update(account) { $0.priceCents = cents.map { min(max($0, 0), 100_000_00) } }
     }
 
     mutating func setHidden(_ account: Account, _ hidden: Bool) {

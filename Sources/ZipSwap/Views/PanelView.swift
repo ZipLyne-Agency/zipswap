@@ -66,6 +66,7 @@ struct PanelView: View {
         HStack(spacing: 8) {
             nextUpdate
             Spacer(minLength: 8)
+            planTotal
             if !model.visibleAccounts.isEmpty {
                 RoundIconButton(systemName: "doc.on.doc", help: "Copy Screenshot") { copyScreenshot() }
             }
@@ -108,6 +109,38 @@ struct PanelView: View {
         .keyboardShortcut("r", modifiers: .command)
         .help("Refresh Now (⌘R)")
         .disabled(updating)
+    }
+
+    /// Every account's monthly cost added up, hidden accounts included.
+    @ViewBuilder private var planTotal: some View {
+        let total = model.accountMarks.total(model.allAccounts)
+        if total.cents > 0 || !total.unpriced.isEmpty {
+            Button { Dashboard.shared.show() } label: {
+                HStack(spacing: 4) {
+                    Text("Total \(PlanPrice.text(total.cents))/mo")
+                        .foregroundStyle(Theme.text2)
+                    if !total.unpriced.isEmpty {
+                        Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.amber)
+                    }
+                }
+                .font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(totalHelp(total))
+            .accessibilityLabel(totalHelp(total))
+        }
+    }
+
+    private func totalHelp(_ total: PlanTotal) -> String {
+        var lines = ["Plans that renew: \(PlanPrice.text(total.cents)) a month"]
+        if total.cancelledCents > 0 {
+            lines.append("Cancelled plans, not counted: \(PlanPrice.text(total.cancelledCents))")
+        }
+        if !total.unpriced.isEmpty {
+            lines.append("No price yet: \(total.unpriced.joined(separator: ", ")). Add it in Settings.")
+        }
+        return lines.joined(separator: "\n")
     }
 
     private var updating: Bool { model.claudeLoading || model.codexLoading || model.geminiLoading }
@@ -280,6 +313,12 @@ struct AccountStatusLine: View {
                         .help("Sign in to \(account.email) again in your browser")
                 }
             }
+            if !isSnapshot, let cost = model.accountMarks.cost(for: account) {
+                let afterDate = renewing || account.endLine(model.accountMarks.mark(for: account), at: now) != nil
+                Text("\(afterDate ? "· " : "")\(PlanPrice.text(cost.cents))/mo")
+                    .foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                    .help(costHelp(cost))
+            }
             Spacer(minLength: 8)
             if let note = ReadingNote.of(account, now: now) {
                 Text(note.short)
@@ -290,6 +329,12 @@ struct AccountStatusLine: View {
         .font(.system(size: 11))
         .fixedSize(horizontal: false, vertical: true)
         .frame(height: PanelMetrics.statusHeight, alignment: .center)
+    }
+
+    private func costHelp(_ cost: PlanCost) -> String {
+        let plan = account.plan.isEmpty ? "Plan" : account.plan
+        return cost.entered ? "\(plan): \(PlanPrice.text(cost.cents)) a month, entered in Settings"
+            : "\(plan): \(PlanPrice.text(cost.cents)) a month, the US list price before tax. Change it in Settings."
     }
 }
 

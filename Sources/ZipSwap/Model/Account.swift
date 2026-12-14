@@ -55,7 +55,7 @@ struct Account: Identifiable, Hashable {
     let slot: Int?
     var name: String
     let email: String
-    let plan: String
+    var plan: String
     var isActive: Bool
     var activeIdentityVerified = false
     let disabled: Bool

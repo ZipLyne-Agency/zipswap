@@ -36,6 +36,15 @@ Anthropic paused usage reads, or "Read 12m ago" when a read is late.
   account at its limit without a count gets a **Check** link to Settings >
   Usage on claude.ai instead; sign in there as that account.
 
+Each card's status line ends with what its plan costs a month, and the bar at
+the bottom adds up every plan that renews, hidden accounts included. Cancelled
+plans stay out of the total; hover it to see what they come to. No provider reports what an account is billed, so enter
+each price in Settings under Subscription. Until you do, a plan with a single
+US list price uses it (Claude Ultra $200, Max $100, Pro $20); ChatGPT Pro and
+Google AI Ultra come at several prices, so those cards stay blank and the total
+marks them with an orange sign until you add them. A Claude card's plan chip
+shows the plan Claude Code saved at sign-in, such as Ultra.
+
 Click any amount to flip between left and used, and any reset to flip between a
 countdown and a clock time; the ⋯ menu has the same two switches. **Next update
 in …** counts down to the next refresh; click it or press ⌘R to refresh now.

@@ -16,6 +16,10 @@ extension AppModel {
         accountMarks.setCancelled(account, cancelled)
     }
 
+    func setPlanPrice(_ account: Account, cents: Int?) {
+        accountMarks.setPrice(account, cents: cents)
+    }
+
     func setPlanWorksUntil(_ account: Account, _ day: Date?) {
         accountMarks.setWorksUntil(account, day)
     }

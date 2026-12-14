@@ -477,6 +477,7 @@ struct SubscriptionEditor: View {
         let mark = model.accountMarks.mark(for: account)
         VStack(alignment: .leading, spacing: 10) {
             Text("Subscription").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+            PlanPriceRow(account: account)
             HStack {
                 Text("Cancelled").font(.system(size: 12.5)).foregroundStyle(Theme.text2)
                 Spacer()
@@ -510,6 +511,47 @@ struct SubscriptionEditor: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle()
+    }
+}
+
+/// The plan's monthly cost. Blank uses the list price when the plan has one.
+struct PlanPriceRow: View {
+    let account: Account
+    let model = AppModel.shared
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let cost = model.accountMarks.cost(for: account)
+        let list = PlanPrice.list(account.provider, plan: account.plan)
+        let invalid = !draft.isEmpty && PlanPrice.cents(from: draft) == nil
+        HStack {
+            Text("Monthly Cost").font(.system(size: 12.5)).foregroundStyle(Theme.text2)
+            Spacer()
+            if cost?.entered == true, list != nil {
+                Button("Use List Price") { draft = ""; model.setPlanPrice(account, cents: nil) }.controlSize(.small)
+            }
+            TextField("Monthly cost", text: $draft, prompt: Text(list.map { PlanPrice.text($0) } ?? "$0"))
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .frame(width: 90)
+                .focused($focused)
+                .foregroundStyle(invalid ? Theme.amber : Theme.text)
+                .onSubmit(save)
+                .onChange(of: focused) { _, now in if !now { save() } }
+                .help(list.map { "Blank uses the US list price, \(PlanPrice.text($0)) a month" }
+                      ?? "What you pay each month for \(account.plan.isEmpty ? "this plan" : account.plan)")
+        }
+        .onAppear { draft = model.accountMarks.mark(for: account).priceCents.map { PlanPrice.text($0) } ?? "" }
+    }
+
+    private func save() {
+        if draft.trimmingCharacters(in: .whitespaces).isEmpty { model.setPlanPrice(account, cents: nil); return }
+        guard let cents = PlanPrice.cents(from: draft) else { return }
+        model.setPlanPrice(account, cents: cents)
+        draft = PlanPrice.text(cents)
     }
 }
 
